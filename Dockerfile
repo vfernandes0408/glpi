@@ -44,7 +44,7 @@ WORKDIR /usr/src/glpi
 COPY --chown=www-data:www-data . /usr/src/glpi
 
 # Arquivos de deploy nao fazem parte da aplicacao.
-RUN rm -rf docker Dockerfile docker-compose.yaml docker-compose.dev.yaml .env.example \
+RUN rm -rf docker Dockerfile docker-compose.yml docker-compose.yaml docker-compose.dev.yaml .env.example \
     && chown -R www-data:www-data /usr/src/glpi
 
 USER www-data
