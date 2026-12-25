@@ -1,3 +1,9 @@
+# Ambiente de DESENVOLVIMENTO do GLPI (codigo montado como volume em
+# /var/www/glpi, com mailpit/dbgate/keycloak/openldap).
+# O deploy com build local fica no docker-compose.yml da raiz.
+#
+#   docker compose -f docker-compose.dev.yaml up -d
+#
 services:
   app:
     build:
