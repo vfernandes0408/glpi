@@ -1,105 +1,71 @@
+# GLPI com build local: a imagem e compilada a partir do codigo deste
+# repositorio (Dockerfile na raiz), nao baixada pronta do Docker Hub.
+#
+#   docker compose up -d --build
+#
+# O ambiente de desenvolvimento (codigo montado como volume, mailpit,
+# dbgate, keycloak, openldap) continua em docker-compose.dev.yaml:
+#
+#   docker compose -f docker-compose.dev.yaml up -d
+#
+# Variaveis (ver .env.example): GLPI_PORT, GLPI_DB_PASSWORD,
+# MARIADB_ROOT_PASSWORD, PHP_VERSION, TZ.
+# Troque as senhas padrao antes de expor o servico.
+
+name: glpi-local
+
 services:
   app:
     build:
-      context: ".docker/app"
+      context: .
+      dockerfile: Dockerfile
       args:
-        PHP_VERSION: "8.4"
-        HOST_USER_ID: "${HOST_USER_ID:-1000}"
-        HOST_GROUP_ID: "${HOST_GROUP_ID:-1000}"
-    restart: "unless-stopped"
+        PHP_VERSION: "${PHP_VERSION:-8.4}"
+    image: glpi-local:latest
+    restart: unless-stopped
+    environment:
+      TZ: "${TZ:-America/Sao_Paulo}"
+      GLPI_DB_HOST: db
+      GLPI_DB_PORT: "3306"
+      GLPI_DB_NAME: "${GLPI_DB_NAME:-glpi}"
+      GLPI_DB_USER: "${GLPI_DB_USER:-glpi}"
+      GLPI_DB_PASSWORD: "${GLPI_DB_PASSWORD:-glpi}"
+      # Com as variaveis GLPI_DB_* definidas, a primeira subida instala o
+      # GLPI e as seguintes rodam o database:update automaticamente.
+      GLPI_SKIP_AUTOINSTALL: "${GLPI_SKIP_AUTOINSTALL:-false}"
+      GLPI_SKIP_AUTOUPDATE: "${GLPI_SKIP_AUTOUPDATE:-false}"
+      GLPI_CRONTAB_ENABLED: "${GLPI_CRONTAB_ENABLED:-1}"
     volumes:
-      - ".:/var/www/glpi:rw"
-      - "custom_php_ini:/usr/local/etc/php/custom_conf.d/:rw"
+      # config + files + marketplace + logs (sobrevive a rebuild da imagem)
+      - glpi_data:/var/glpi
     ports:
-      - "8080:80"
-      - "8090:8090" # E2E test server
-      - "9637:9637"
+      # 8084 por padrao para nao colidir com os outros servicos da VPS
+      # (8080/8082 Mindica, 8083 gov-licitacoes). Ajuste com GLPI_PORT.
+      - "${GLPI_PORT:-8084}:80"
     depends_on:
-      - db
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      db:
+        condition: service_healthy
 
   db:
-    image: "mariadb:11.8"
-    restart: "unless-stopped"
-    volumes:
-      - "db:/var/lib/mysql"
-      - ".docker/initdb.sql:/docker-entrypoint-initdb.d/initdb.sql"
+    image: mariadb:11.8
+    restart: unless-stopped
     environment:
-      MARIADB_ROOT_PASSWORD: "glpi"
-      MARIADB_DATABASE: "glpi"
-      MARIADB_USER: "glpi"
-      MARIADB_PASSWORD: "glpi"
+      TZ: "${TZ:-America/Sao_Paulo}"
+      MARIADB_ROOT_PASSWORD: "${MARIADB_ROOT_PASSWORD:-glpi-root}"
+      MARIADB_DATABASE: "${GLPI_DB_NAME:-glpi}"
+      MARIADB_USER: "${GLPI_DB_USER:-glpi}"
+      MARIADB_PASSWORD: "${GLPI_DB_PASSWORD:-glpi}"
+    volumes:
+      - db_data:/var/lib/mysql
     expose:
       - "3306"
-
-  mailpit:
-    image: "axllent/mailpit"
-    restart: "unless-stopped"
-    expose:
-      - "1025"
-    ports:
-      - "8025:8025"
-
-  dbgate:
-    image: "dbgate/dbgate:latest"
-    restart: "unless-stopped"
-    ports:
-      - "9000:3000"
-    environment:
-      CONNECTIONS: "glpi"
-
-      LABEL_glpi: "GLPI Mysql Server"
-      SERVER_glpi: "db"
-      USER_glpi: "glpi"
-      PASSWORD_glpi: "glpi"
-      PORT_glpi: 3306
-      ENGINE_glpi: "mysql@dbgate-plugin-mysql"
-
-  # OpenID OAuth server
-  # Opt-in: `docker compose --profile keycloak up -d keycloak`.
-  # Same host:9090 as in-container port so the OIDC issuer is identical whether
-  # reached from the browser (needs `127.0.0.1 keycloak.glpi.local` in /etc/hosts) or from
-  # the app container (compose DNS alias). See .docker/keycloak/README.md.
-  keycloak:
-    image: "quay.io/keycloak/keycloak:26.0"
-    profiles: ["keycloak"]
-    restart: "unless-stopped"
-    command: ["start-dev", "--import-realm", "--http-port=9090"]
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: "admin"
-      KC_BOOTSTRAP_ADMIN_PASSWORD: "admin"
-      KC_HOSTNAME: "http://keycloak.glpi.local:9090"
-      KC_HTTP_ENABLED: "true"
-      KC_HEALTH_ENABLED: "true"
-    ports:
-      - "9090:9090"
-    # Network alias so the app container resolves the same hostname as the browser,
-    # keeping the OIDC issuer identical on both sides.
-    networks:
-      default:
-        aliases:
-          - "keycloak.glpi.local"
-    volumes:
-      - "./.docker/keycloak/realm-glpi.json:/opt/keycloak/data/import/realm-glpi.json:ro"
-
-  # To create a preconfigured LDAP object in GLPI, run `make console c='tools:generate_dev_ldap'`
-  openldap:
-    image: "osixia/openldap:latest"
-    restart: "unless-stopped"
-    environment:
-      LDAP_ORGANISATION: "GLPI"
-      LDAP_DOMAIN: "glpi.org"
-      LDAP_ADMIN_USERNAME: "admin"
-      LDAP_ADMIN_PASSWORD: "admin"
-    command: "--copy-service"
-    volumes:
-      - "./tests/LDAP/ldif/10-users.ldif:/container/service/slapd/assets/config/bootstrap/ldif/50-bootstrap.ldif:rw"
-      - "ldap_files:/var/lib/ldap:rw"
-      - "ldap_config:/etc/ldap/slapd.d/:rw"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
 volumes:
-  db:
-  custom_php_ini:
-  ldap_files:
-  ldap_config:
+  glpi_data:
+  db_data:

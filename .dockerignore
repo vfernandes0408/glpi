@@ -1,0 +1,52 @@
+# Contexto do build local (Dockerfile na raiz).
+# O tools/build_glpi.sh se recusa a rodar num repositorio Git e instala
+# vendor/node_modules do zero, entao nada disso entra no contexto.
+
+.git
+.github
+.agents
+.devcontainer
+.docker
+.tx
+.vscode
+.idea
+
+# Segredos e configuracao local nunca vao para a imagem
+.env
+.env.*
+!.env.example
+docker-compose.override.yaml
+inc/downstream.php
+
+# Dependencias e artefatos gerados (recriados no builder)
+vendor
+node_modules
+public/build
+public/css_compiled
+public/js
+public/lib
+css/lib
+.composer.hash
+.package.hash
+locales/*.mo
+resources/.illustrations_translations.php
+
+# Dados de runtime: ficam no volume /var/glpi, nao na imagem
+config/*
+!config/.gitkeep
+files/*/*
+!files/*/.gitkeep
+marketplace/*
+!marketplace/.gitkeep
+plugins/*
+!plugins/.gitkeep
+
+# Testes e caches locais
+tests/coverage
+tests/files
+tests/files-*
+tests/e2e/results
+tests/e2e/results-isolated
+.phpunit.result.cache
+.dump
+.DS_Store
